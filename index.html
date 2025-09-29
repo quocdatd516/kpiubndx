@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Form nhập liệu - Kế hoạch 33 (Chỉ tiêu & % hoàn thành)</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+  body{font-family:Inter, system-ui, Roboto, "Helvetica Neue", Arial; background:#f4f7f9; color:#222; margin:0; padding:24px;}
+  .wrap{max-width:1100px;margin:0 auto;background:#fff;padding:20px;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,0.08);}
+  h1{margin:0 0 8px;color:#0d47a1;text-align:center;}
+  p.lead{color:#555;text-align:center;margin-top:0;}
+  form.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:18px 0;}
+  .card{background:#fbfcff;border:1px solid #e8eefc;padding:12px;border-radius:8px;}
+  label{display:block;font-weight:600;margin-bottom:6px;color:#0d3b66;font-size:0.95rem;}
+  .inputs{display:flex;gap:8px;align-items:center;}
+  input[type="number"]{width:100%;padding:8px;border-radius:6px;border:1px solid #ccd7f0;font-size:0.95rem;}
+  .muted{font-size:0.85rem;color:#666;margin-top:6px;}
+  .controls{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:16px 0;}
+  button{padding:10px 14px;border-radius:8px;border:none;cursor:pointer;font-weight:600;}
+  .btn-primary{background:#1565c0;color:#fff;}
+  .btn-ghost{background:#fff;border:1px solid #cfd9f6;color:#1565c0;}
+  .summary{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px;}
+  .stat{flex:1;min-width:140px;background:#f7fbff;padding:12px;border-radius:8px;border:1px solid #eef6ff;text-align:center;}
+  canvas{max-width:100%;height:360px;}
+  .footer{font-size:0.85rem;color:#666;text-align:center;margin-top:18px;}
+  .small{font-size:0.85rem;color:#444}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>KẾ HOẠCH CHUYỂN ĐỔI SỐ UBND XÃ SƠN THỦY NĂM 2025</h1>
+  <p class="lead">Nhập giá trị thực hiện cho từng chỉ tiêu; hệ thống sẽ tính % hoàn thành so với chỉ tiêu kế hoạch và vẽ biểu đồ tương ứng theo KPI nhập liệu — Kế hoạch số..../KH-UBND. Nhập số liệu theo chi tiêu tự động tính</p>
+
+  <form id="kpiForm" class="grid" autocomplete="off">
+    <!-- For each metric: title, hiện tại, chỉ tiêu (mặc định), unit -->
+  </form>
+
+  <div class="controls">
+    <button id="calcBtn" class="btn-primary">Tính & Cập nhật biểu đồ</button>
+    <button id="resetBtn" class="btn-ghost">Đặt lại mặc định</button>
+    <button id="exportPng" class="btn-ghost">Tải ảnh biểu đồ (PNG)</button>
+    <button id="exportCsv" class="btn-ghost">Tải dữ liệu (CSV)</button>
+    <button id="exportJson" class="btn-ghost">Tải dữ liệu (JSON)</button>
+    <button id="downloadHtml" class="btn-ghost">Tải trang hiện tại (.html)</button>
+  </div>
+
+  <div style="display:flex;gap:18px;flex-wrap:wrap;">
+    <div style="flex:1;min-width:320px;">
+      <div class="card">
+        <h3 style="margin:0 0 8px">Biểu đồ % hoàn thành</h3>
+        <canvas id="kpiChart"></canvas>
+      </div>
+      <div class="footer small">Ghi chú: màu xanh ≥100% (đạt/sớm hơn), vàng 80–99% (gần đạt), đỏ &lt;80% (chưa đạt).</div>
+    </div>
+
+    <div style="width:360px;">
+      <div class="card">
+        <h3 style="margin:0 0 8px">Tóm tắt</h3>
+        <div id="summaryArea" class="small">
+          <!-- dynamic summary here -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <p class="footer">Dữ liệu mặc định dựa theo Kế hoạch: Chính quyền số 100%; Hồ sơ số hóa 100%; Sự hài lòng 100%; Kinh tế số 100%; Năng suất 100%; Xã hội số 100%; Thanh toán số 100%; Hồ sơ sức khỏe 100%. Xây dựng QB: 0354047552</p>
+</div>
+
+<script>
+/* --- cấu hình mặc định theo yêu cầu --- */
+const DEFAULT_METRICS = [
+  { key:'chinh_quyen', label:'1. Chính quyền số (dịch vụ công trực tuyến toàn trình)', target:100, unit:'%' },
+  { key:'hoso', label:'2. Hồ sơ số hóa (xử lý trực tuyến, 1 lần)', target:100, unit:'%' },
+  { key:'sudung', label:'3. Sự hài lòng của người dân', target:100, unit:'%' },
+  { key:'kinhte', label:'4. Kinh tế số (tỉ lệ trong GRDP)', target:100, unit:'%' },
+  { key:'nangsuat', label:'5. Năng suất lao động (tăng %)', target:100, unit:'%' },
+  { key:'xahoi', label:'6. Xã hội số (điện thoại thông minh)', target:100, unit:'%' },
+  { key:'thanhtoan', label:'7. Thanh toán số (bệnh viện/trường học không dùng tiền mặt)', target:100, unit:'%' },
+  { key:'hoso_suckhoe', label:'8. Hồ sơ sức khỏe (hồ sơ sức khỏe điện tử)', target:100, unit:'%' }
+];
+
+const form = document.getElementById('kpiForm');
+
+function createFields() {
+  form.innerHTML = '';
+  DEFAULT_METRICS.forEach(m => {
+    const div = document.createElement('div');
+    div.className = 'card';
+
+    const label = document.createElement('label');
+    label.textContent = m.label;
+    label.htmlFor = m.key + '_current';
+    div.appendChild(label);
+
+    const inputs = document.createElement('div');
+    inputs.className = 'inputs';
+
+    const cur = document.createElement('input');
+    cur.type = 'number';
+    cur.step = 'any';
+    cur.min = '0';
+    cur.id = m.key + '_current';
+    cur.name = m.key + '_current';
+    // default: set current to target (so 100% by default) except GRDP and Năng suất maybe smaller
+    cur.value = (m.target<=10) ? m.target : m.target; // keep same; user adjusts
+    cur.title = 'Nhập giá trị thực tế (đơn vị ' + m.unit + ')';
+
+    const target = document.createElement('input');
+    target.type = 'number';
+    target.step = 'any';
+    target.min = '0.0001';
+    target.id = m.key + '_target';
+    target.name = m.key + '_target';
+    target.value = m.target;
+    target.title = 'Chỉ tiêu theo Kế hoạch';
+
+    inputs.appendChild(cur);
+
+    const spacer = document.createElement('div');
+    spacer.style.width = '8px';
+    inputs.appendChild(spacer);
+
+    // target (small)
+    const targWrap = document.createElement('div');
+    targWrap.style.width = '110px';
+    targWrap.style.textAlign = 'right';
+    const targLabel = document.createElement('div');
+    targLabel.style.fontSize = '0.8rem';
+    targLabel.style.color = '#666';
+    targLabel.textContent = 'Chỉ tiêu';
+    targWrap.appendChild(targLabel);
+    targWrap.appendChild(target);
+    inputs.appendChild(targWrap);
+
+    div.appendChild(inputs);
+
+    const muted = document.createElement('div');
+    muted.className = 'muted';
+    muted.textContent = 'Đơn vị: ' + m.unit + ' — Bạn có thể thay chỉ tiêu nếu muốn.';
+    div.appendChild(muted);
+
+    form.appendChild(div);
+  });
+}
+
+createFields();
+
+/* --- Chart setup --- */
+const ctx = document.getElementById('kpiChart').getContext('2d');
+
+function calcPercent(current, target) {
+  if (!target || Number(target) === 0) return 0;
+  return (Number(current) / Number(target)) * 100;
+}
+
+function colorForPercent(p) {
+  if (p >= 100) return 'rgba(46, 125, 50, 0.85)'; // green
+  if (p >= 80) return 'rgba(255, 152, 0, 0.9)'; // orange
+  return 'rgba(211, 47, 47, 0.9)'; // red
+}
+
+let kpiChart = new Chart(ctx, {
+  type: 'bar',
+  data: {
+    labels: DEFAULT_METRICS.map(m => m.label.replace(/^\d+\.\s*/,'').slice(0,40)),
+    datasets: [{
+      label: '% Hoàn thành',
+      data: DEFAULT_METRICS.map(m => 100),
+      backgroundColor: DEFAULT_METRICS.map(_=> 'rgba(46,125,50,0.85)'),
+      borderRadius: 6
+    }]
+  },
+  options: {
+    responsive: true,
+    scales: {
+      y: { beginAtZero:true, max: 200, title:{display:true,text:'% Hoàn thành (so với chỉ tiêu)'} },
+      x: { ticks:{autoSkip:false} }
+    },
+    plugins: {
+      legend: { display:false },
+      tooltip: {
+        callbacks: {
+          label: function(ctx) {
+            return ctx.parsed.y.toFixed(1) + '%';
+          }
+        }
+      }
+    }
+  }
+});
+
+/* --- calculation & UI update --- */
+function gatherData() {
+  const rows = DEFAULT_METRICS.map(m => {
+    const cur = Number(document.getElementById(m.key + '_current').value || 0);
+    const targ = Number(document.getElementById(m.key + '_target').value || 0);
+    const pct = calcPercent(cur, targ);
+    return { key: m.key, label: m.label, current: cur, target: targ, percent: pct };
+  });
+  return rows;
+}
+
+function updateChartAndSummary() {
+  const rows = gatherData();
+  const percents = rows.map(r => Number(r.percent.toFixed(2)));
+  const colors = percents.map(colorForPercent);
+  kpiChart.data.datasets[0].data = percents;
+  kpiChart.data.datasets[0].backgroundColor = colors;
+  // adjust ymax: at least 100, up to max*1.2
+  const maxVal = Math.max(...percents, 100);
+  kpiChart.options.scales.y.max = Math.ceil(Math.max(100, maxVal) * 1.15);
+  kpiChart.update();
+
+  // summary
+  const area = document.getElementById('summaryArea');
+  area.innerHTML = '';
+  rows.forEach(r => {
+    const div = document.createElement('div');
+    div.style.marginBottom = '8px';
+    div.innerHTML = `<strong>${r.label}</strong><br>
+      Thực hiện: <em>${r.current}</em> — Chỉ tiêu: <em>${r.target}</em><br>
+      <span style="color:${colorForPercent(r.percent)};font-weight:700">${r.percent.toFixed(1)}%</span> hoàn thành`;
+    area.appendChild(div);
+  });
+}
+
+/* --- button handlers --- */
+document.getElementById('calcBtn').addEventListener('click', function(e){
+  e.preventDefault();
+  updateChartAndSummary();
+});
+
+document.getElementById('resetBtn').addEventListener('click', function(e){
+  e.preventDefault();
+  // reset inputs to defaults
+  DEFAULT_METRICS.forEach(m=>{
+    document.getElementById(m.key + '_current').value = m.target;
+    document.getElementById(m.key + '_target').value = m.target;
+  });
+  updateChartAndSummary();
+});
+
+/* Export PNG */
+document.getElementById('exportPng').addEventListener('click', function(){
+  const url = document.getElementById('kpiChart').toDataURL('image/png',1.0);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'kpi_bieudo.png';
+  a.click();
+});
+
+/* Export CSV */
+document.getElementById('exportCsv').addEventListener('click', function(){
+  const rows = gatherData();
+  let csv = 'label,current,target,percent\\n';
+  rows.forEach(r=>{
+    csv += `"${r.label.replace(/"/g,'""')}",${r.current},${r.target},${r.percent.toFixed(2)}\\n`;
+  });
+  const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'kpi_data.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+/* Export JSON */
+document.getElementById('exportJson').addEventListener('click', function(){
+  const rows = gatherData();
+  const blob = new Blob([JSON.stringify(rows, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'kpi_data.json';
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+/* Download HTML (generate current HTML snapshot) */
+document.getElementById('downloadHtml').addEventListener('click', function(){
+  const doctype = '<!doctype html>\\n';
+  const html = doctype + document.documentElement.outerHTML;
+  const blob = new Blob([html], {type:'text/html'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'kpi_form_plan33.html';
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+/* init */
+updateChartAndSummary();
+
+</script>
+</body>
+</html>
